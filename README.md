@@ -3,8 +3,8 @@
 `nmap2json` is a Python library and command-line tool that turns saved Nmap and
 Masscan XML scan reports into a common JSON format. It returns one record per
 host with its IP address, ports and scanner observations, so the same code can
-process reports from both scanners. Each host and port also gets a SHA-256 smart
-hash for comparing and deduplicating observations.
+process reports from both scanners. Each host, port and script gets a SHA-256
+smart hash for comparing and deduplicating observations.
 
 For Masscan XML reports up to 1 MiB, the converter groups repeated observations
 by IP address, transport protocol, and port. It stores observed services and
@@ -124,7 +124,17 @@ Each host object includes extra fields:
 - `hsh256`: stable SHA-256 hash of the host object, excluding `starttime`,
   `endtime`, and existing hash fields.
 
-Each port also gets its own `hsh256` field.
+Each port and each script within a port also gets its own `hsh256` field.
+
+By default, `http-headers`, `http-security-headers`, `banner` and
+`masscan-detection` mask `CF-Ray` and `rndr-id` values before calculating
+script, port and host hashes. The original report keeps both IDs. The hash
+still reflects the header name, its casing and the length of the value.
+
+The default header list is in `nmap2json/hash_exclusions.json`. Set
+`NMAP2JSON_HASH_EXCLUSIONS` to a custom JSON file before importing the library
+to override the list. Only `CF-Ray` and `rndr-id` from `http_headers_to_mask`
+apply to banners and Masscan detections.
 
 ### Response TTL and hashes
 

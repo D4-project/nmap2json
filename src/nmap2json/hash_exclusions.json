@@ -1,0 +1,23 @@
+{
+  "http_headers_to_mask": [
+    "CF-Ray",
+    "Connection-Id",
+    "content-security-policy-report-only",
+    "ETag",
+    "request-id",
+    "rndr-id",
+    "Via",
+    "www-authenticate",
+    "X-Amz-Cf-Id",
+    "x-amz-id-2",
+    "x-amz-request-id",
+    "x-gitlab-meta",
+    "x-iplb-instance",
+    "x-iplb-request-id",
+    "x-ntap-sg-trace-id",
+    "x-request-id",
+    "x-runtime",
+    "X-GitHub-Request-Id",
+    "X-Fastly-Request-ID"
+  ]
+}

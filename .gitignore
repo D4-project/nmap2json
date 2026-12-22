@@ -1,4 +1,5 @@
 samples/ng-*
 *.json
+!/src/nmap2json/hash_exclusions.json
 trash
 .venv

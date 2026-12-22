@@ -5,7 +5,7 @@ The goal is to generate a stable hash between two identical scan.
 It blank some value of headers ( for example php session id cookie)
 Before hashing the data with sha256
 
-It processes HTTP header scripts and volatile protocol dates in banner output.
+It processes HTTP header scripts, request IDs and protocol clocks in banners.
 
 It does not process some sections in the hash.
 ["starttime", "endtime", "hsh256"])
@@ -19,32 +19,39 @@ All Headers sould be processed once.
 
 import json
 import hashlib
+import os
 import re
 from copy import deepcopy
+from importlib import resources
 
-# Headers where cleanup may occurs.
-HEADERS_TOCLEAN = [
-    "CF-Ray",
-    "Connection-Id",
-    "content-security-policy-report-only",
-    "ETag",
-    "request-id",
-    "Via",
-    "www-authenticate",
-    "X-Amz-Cf-Id",
-    "x-amz-id-2",
-    "x-amz-request-id",
-    "x-gitlab-meta",
-    "x-iplb-instance",
-    "x-iplb-request-id",
-    "x-ntap-sg-trace-id",
-    "x-request-id",
-    "x-runtime",
-    "X-GitHub-Request-Id",
-    "X-Fastly-Request-ID",
-]
+from .banner import ESCAPED_LINE_BREAK
+
+HASH_EXCLUSIONS_ENV = "NMAP2JSON_HASH_EXCLUSIONS"
+HASH_EXCLUSIONS_RESOURCE = "hash_exclusions.json"
 
 SMART_HASH_SCRIPTS = ["http-headers", "http-security-headers"]
+
+
+def _read_hash_exclusions_config():
+    config_path = os.environ.get(HASH_EXCLUSIONS_ENV)
+    if config_path:
+        with open(config_path, "r", encoding="utf-8") as config_file:
+            return json.load(config_file)
+
+    config_resource = resources.files(__package__).joinpath(HASH_EXCLUSIONS_RESOURCE)
+    return json.loads(config_resource.read_text(encoding="utf-8"))
+
+
+def _load_hash_exclusion_headers():
+    config = _read_hash_exclusions_config()
+    headers = config.get("http_headers_to_mask")
+    if not isinstance(headers, list) or not all(isinstance(h, str) for h in headers):
+        raise ValueError("hash exclusion config requires http_headers_to_mask strings")
+    return headers
+
+
+# Headers where cleanup may occurs.
+HEADERS_TOCLEAN = _load_hash_exclusion_headers()
 
 # Explicit textual protocol dates only: never guess that numbers are epochs.
 _DAY = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)"
@@ -56,7 +63,18 @@ _DATE = (
 )
 _DATE_RE = re.compile(rf"\b{_DATE}(?![\w+-])", re.IGNORECASE)
 # Nmap banner output can contain literal \\x0d\\x0a or \\0d\\0a.
-_LINE_START = r"(?:^|[\r\n]|\\(?:x)?0[ad]|\\[rn])"
+_LINE_BREAK = rf"[\r\n]|{ESCAPED_LINE_BREAK}"
+_LINE_START = rf"(?:^|{_LINE_BREAK})"
+# Banners can contain non-HTTP data. Only mask these configured request IDs.
+_BANNER_ID_PATTERNS = [
+    re.compile(
+        rf"({_LINE_START}[ \t]*{re.escape(header)}[ \t]*:[ \t]*)"
+        rf"(.*?)(?={_LINE_BREAK}|\Z)",
+        re.IGNORECASE,
+    )
+    for header in HEADERS_TOCLEAN
+    if header.lower() in {"cf-ray", "rndr-id"}
+]
 _HEADER_DATE_RE = re.compile(
     rf"({_LINE_START}[ \t]*Date:[ \t]*)({_DATE})(?![\w+-])",
     re.IGNORECASE,
@@ -126,6 +144,17 @@ def port_smart_hash(port: dict, exclude_keys=None):
     filtered = filter_keys({"ports": [port]}, exclude_keys)
     filtered = master_clean(filtered, SMART_HASH_SCRIPTS)
     obj_str = json.dumps(filtered["ports"][0])
+    return hashlib.sha256(obj_str.encode("utf-8")).hexdigest()
+
+
+def script_smart_hash(script: dict, exclude_keys=None):
+    """
+    Generate sha256 of normalised NSE script result.
+    """
+    exclude_keys = exclude_keys or ["hsh256"]
+    filtered = filter_keys({"ports": [{"scripts": [script]}]}, exclude_keys)
+    filtered = master_clean(filtered, SMART_HASH_SCRIPTS)
+    obj_str = json.dumps(filtered["ports"][0]["scripts"][0])
     return hashlib.sha256(obj_str.encode("utf-8")).hexdigest()
 
 
@@ -279,5 +308,8 @@ def master_clean(not_dedup_nmap_result: dict, scripts: list):
                     )
                     item["output"] = cleaned
                 elif item.get("id") in ("banner", "masscan-detection"):
-                    item["output"] = volatile_dates(to_clean)
+                    cleaned = volatile_dates(to_clean)
+                    for pattern in _BANNER_ID_PATTERNS:
+                        cleaned = pattern.sub(mask_value, cleaned)
+                    item["output"] = cleaned
     return result

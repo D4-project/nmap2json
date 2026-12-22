@@ -47,6 +47,13 @@ class BannerPolicyTest(unittest.TestCase):
                 normalize_banner(output, script), "a" * 100_000 + r"\x0D\x0A"
             )
 
+    def test_nmap_header_lines_and_display_wraps(self):
+        plain = "HTTP/1.1 200 OK\nCF-RAY: abc\nrndr-id: def"
+        escaped = r"HTTP/1.1 200 OK\x0ACF-RAY: abc\x0Arndr-id: def"
+        wrapped = escaped.replace("abc", "ab\nc").replace("rndr-id", "\nrndr-id")
+        self.assertEqual(normalize_banner(plain, "banner"), escaped)
+        self.assertEqual(normalize_banner(wrapped, "banner"), escaped)
+
     def test_protocol_dates_masked_even_when_cut(self):
         for script in ("banner", "masscan-detection"):
             for separator in ("\r\n", r"\x0d\x0a"):

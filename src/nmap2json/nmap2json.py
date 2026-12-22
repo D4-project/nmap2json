@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-"""Normalize Nmap and Masscan XML reports and compute host and port SHA-256 hashes."""
+"""Normalize Nmap and Masscan XML reports and compute host, port and script hashes."""
 
 import xml.etree.ElementTree as ET
 import json
@@ -8,7 +8,7 @@ from io import BytesIO, StringIO
 from .masscan import merged_hosts
 from .banner import normalize_banner
 from .report_xml import read_report
-from .smarthash import headers_smart_hash, port_smart_hash
+from .smarthash import headers_smart_hash, port_smart_hash, script_smart_hash
 
 
 def script_order(script):
@@ -208,6 +208,34 @@ def add_port_hashes(ports: list):
     return result
 
 
+def add_script_hashes(ports: list):
+    """
+    Add a smart hash for each NSE script after the id key.
+    """
+    result = []
+    for port in ports:
+        hashed_port = port.copy()
+        scripts = []
+        for script in port.get("scripts", []):
+            script_hash = script_smart_hash(script, exclude_keys=["hsh256"])
+            hashed_script = {}
+            hash_inserted = False
+            for key, value in script.items():
+                if key == "hsh256":
+                    continue
+                hashed_script[key] = value
+                if key == "id":
+                    hashed_script["hsh256"] = script_hash
+                    hash_inserted = True
+            if not hash_inserted:
+                hashed_script["hsh256"] = script_hash
+            scripts.append(hashed_script)
+        if scripts:
+            hashed_port["scripts"] = scripts
+        result.append(hashed_port)
+    return result
+
+
 def nmap_file_to_json(
     xml_file: str,
     wipe_notopen: bool = False,
@@ -248,7 +276,7 @@ def nmap_to_json(
     *,
     hostname_resolver=None,
 ) -> dict:
-    """Normalize a parsed report and attach host and port smart hashes."""
+    """Normalize a parsed report and attach host, port and script smart hashes."""
     root = tree.getroot() if isinstance(tree, ET.ElementTree) else tree
     masscan_report = root.get("scanner") == "masscan"
     if masscan_report:
@@ -322,6 +350,7 @@ def nmap_to_json(
         # json.dump with sorted option is not enought since
         # we had list of dict.
         data = sort_dict(data)
+        data["ports"] = add_script_hashes(data["ports"])
         data["ports"] = add_port_hashes(data["ports"])
         data["hsh256"] = headers_smart_hash(
             data, exclude_keys=["starttime", "endtime", "hsh256"]

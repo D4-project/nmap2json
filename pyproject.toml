@@ -25,5 +25,8 @@ Tracker = "https://github.com/D4-project/nmap2json/issues"
 file = "README.md"
 content-type = "text/markdown"
 
+[tool.setuptools.package-data]
+nmap2json = ["hash_exclusions.json"]
+
 [project.scripts]
 nmap2json = 'nmap2json.__main__:main'
